@@ -1,0 +1,449 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ? ================= USER =================
+model User {
+  id String @id @default(uuid())
+
+  email        String @unique @db.VarChar(255)
+  username     String @unique @db.VarChar(50)
+  passwordHash String
+
+  firstName String @db.VarChar(100)
+  lastName  String @db.VarChar(100)
+
+  avatarUrl      String?
+  avatarPublicId String?
+
+  bio      String?  @db.Text
+  headline String?  @db.VarChar(150)
+  skills   String[] @default([])
+
+  isEmailVerified  Boolean @default(false)
+  twoFactorEnabled Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+  otps          Otp[]
+
+  organizationMemberships OrganizationMember[]
+  createdOrganizations    Organization[]       @relation("OrganizationOwner")
+
+  projectMemberships ProjectMember[]
+  createdProjects    Project[]       @relation("ProjectCreator")
+
+  assignedTasks   Task[] @relation("TaskAssignee")
+  createdTasks    Task[] @relation("TaskCreator")
+  assignedByTasks Task[] @relation("TaskAssignedBy")
+
+  taskComments    TaskComment[]
+  uploadedFiles   File[]
+  activities      Activity[]
+  trustedDevices  TrustedDevice[]
+  commentMentions CommentMention[]
+  notifications   Notification[]
+
+  @@index([createdAt])
+}
+
+// ? ================= REFRESH TOKEN =================
+model RefreshToken {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokenHash String @unique
+
+  ipAddress String?
+  userAgent String?
+
+  deviceId    String
+  fingerprint String
+
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ? ================= TRUSTED DEVICE =================
+model TrustedDevice {
+  id String @id @default(uuid())
+
+  userId String
+
+  deviceId String
+
+  fingerprint String
+
+  expiresAt DateTime
+
+  lastUsedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+}
+
+// ? ================= OTP =================
+model Otp {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  otpHash String
+  purpose OtpPurpose
+
+  expiresAt DateTime
+  attempts  Int      @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+// ? ================= FILE =================
+model File {
+  id String @id @default(uuid())
+
+  fileName     String
+  fileUrl      String
+  filePublicId String
+
+  mimeType String
+  size     Int
+
+  uploadedById String
+
+  projectId String?
+  taskId    String?
+  commentId String?
+
+  createdAt DateTime @default(now())
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  project Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    Task?        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  comment TaskComment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([uploadedById])
+  @@index([projectId])
+  @@index([taskId])
+  @@index([commentId])
+}
+
+// ? ================= ORGANIZATION =================
+model Organization {
+  id String @id @default(uuid())
+
+  name        String
+  description String?
+
+  logoUrl      String?
+  logoPublicId String?
+
+  ownerId String
+  owner   User   @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members    OrganizationMember[]
+  projects   Project[]
+  activities Activity[]
+
+  @@index([ownerId])
+}
+
+// ? ================= ORG MEMBER =================
+model OrganizationMember {
+  id String @id @default(uuid())
+
+  userId         String
+  organizationId String
+
+  role OrganizationRole @default(MEMBER)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  joinedAt DateTime @default(now())
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+// ? ================= PROJECT =================
+model Project {
+  id String @id @default(uuid())
+
+  name        String
+  description String?
+
+  organizationId String
+  createdById    String
+
+  isArchived Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdBy User @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  members    ProjectMember[]
+  tasks      Task[]
+  files      File[]
+  activities Activity[]
+
+  @@index([organizationId])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, isArchived])
+}
+
+// ? ================= PROJECT MEMBER =================
+model ProjectMember {
+  id String @id @default(uuid())
+
+  userId    String
+  projectId String
+
+  role ProjectRole @default(MEMBER)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+// ? ================= TASK =================
+model Task {
+  id String @id @default(uuid())
+
+  title       String
+  description String?
+
+  status   TaskStatus   @default(TODO)
+  priority TaskPriority @default(MEDIUM)
+
+  projectId String
+
+  assigneeId   String?
+  assignedById String?
+  createdById  String
+
+  dueDate     DateTime?
+  completedAt DateTime?
+
+  position   Int?
+  isArchived Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  assignee   User? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignedBy User? @relation("TaskAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  createdBy User @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  comments   TaskComment[]
+  files      File[]
+  activities Activity[]
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([assignedById])
+  @@index([createdById])
+  @@index([projectId, status])
+  @@index([projectId, isArchived])
+}
+
+// ? ================= TASK COMMENT =================
+model TaskComment {
+  id String @id @default(uuid())
+
+  taskId   String
+  authorId String
+
+  content String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  files    File[]
+  mentions CommentMention[]
+
+  @@index([taskId])
+  @@index([authorId])
+}
+
+// ? ================= COMMENT MENTION =================
+model CommentMention {
+  id String @id @default(uuid())
+
+  commentId String
+  userId    String
+
+  comment TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId]) // prevent duplicates
+  @@index([commentId])
+  @@index([userId])
+}
+
+// ? ================= NOTIFICATION =================
+model Notification {
+  id String @id @default(uuid())
+
+  userId String
+  type   NotificationType
+
+  title   String
+  message String
+
+  entityId   String?
+  entityType EntityType?
+
+  isRead Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+enum NotificationType {
+  TASK_CREATED
+  TASK_ASSIGNED
+  TASK_UNASSIGNED
+  TASK_COMPLETED
+
+  COMMENT_ADDED
+  COMMENT_MENTIONED
+}
+
+enum EntityType {
+  TASK
+  COMMENT
+}
+
+// ? ================= ACTIVITY =================
+model Activity {
+  id String @id @default(uuid())
+
+  actorId String
+
+  organizationId String?
+  projectId      String?
+  taskId         String?
+
+  type     ActivityType
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  actor        User          @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task         Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([actorId])
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([taskId])
+}
+
+// ? ================= ENUMS =================
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum ProjectRole {
+  ADMIN
+  MEMBER
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  TWO_FACTOR
+}
+
+enum ActivityType {
+  ORGANIZATION_CREATED
+
+  ORGANIZATION_MEMBER_ADDED
+  ORGANIZATION_MEMBER_REMOVED
+  ORGANIZATION_MEMBER_LEFT
+  ORGANIZATION_MEMBER_ROLE_UPDATED
+  ORGANIZATION_OWNERSHIP_TRANSFERRED
+
+  PROJECT_CREATED
+  PROJECT_UPDATED
+  PROJECT_ARCHIVED
+  PROJECT_UN_ARCHIVED
+  PROJECT_DELETED
+
+  PROJECT_MEMBER_ADDED
+  PROJECT_MEMBER_REMOVED
+  PROJECT_MEMBER_LEFT
+  PROJECT_MEMBER_ROLE_UPDATED
+
+  TASK_CREATED
+  TASK_UPDATED
+  TASK_ASSIGNED
+  TASK_STATUS_CHANGED
+  TASK_COMPLETED
+  TASK_ARCHIVED
+  TASK_UN_ARCHIVED
+  TASK_DELETED
+
+  COMMENT_ADDED
+  COMMENT_UPDATED
+  COMMENT_DELETED
+}
